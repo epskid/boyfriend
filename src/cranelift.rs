@@ -106,10 +106,11 @@ fn go<M: Any + Module>(exit: bool, ir: ChunkList<IR>, module: &mut M) -> anyhow:
 
     dlsym! {
         fn getchar() -> I8;
-        fn putchar(I8) -> I64;
+        fn putchar(I8) -> I32;
+        fn fflush(size_t) -> I32;
         fn memchr(size_t, I8, size_t) -> size_t;
         fn memrchr(size_t, I8, size_t) -> size_t;
-        fn syscall(I32, I64, I64, I64, I64, I64, I64) -> I32;
+        fn syscall(I32, size_t, size_t, size_t, size_t, size_t, size_t) -> I32;
     }
 
     let mut loops = Vec::new();
@@ -280,9 +281,13 @@ fn go<M: Any + Module>(exit: bool, ir: ChunkList<IR>, module: &mut M) -> anyhow:
     }
 
     if exit {
+        let zero = builder.ins().iconst(types::I64, 0);
+        let null = zero;
+        builder.ins().call(fflush, &[null]);
+
         let sys_exit = builder.ins().iconst(types::I32, 60);
-        let exit_code = builder.ins().iconst(types::I64, 0);
-        let pad = exit_code;
+        let exit_code = zero;
+        let pad = zero;
         builder
             .ins()
             .call(syscall, &[sys_exit, exit_code, pad, pad, pad, pad, pad]);

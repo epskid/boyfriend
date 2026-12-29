@@ -59,7 +59,6 @@ you can use the cli with `boyfriend cranelift`. to emit an executable, it's the 
 ```bash
 $ boyfriend cranelift tests/mandelbrot/mandelbrot.bf
 ```
-**THIS BEHAVIOUR DOES NOT WORK CURRENTLY, IT IS DEFINITELY A WORK IN PROGRESS -- LINKER ERRORS AND MYSTERIOUS SEGFAULTS ARE TO BE EXPECTED**
 <br />
 the much-more-stable jit interface functions similarly to the interpreter:
 ```bash

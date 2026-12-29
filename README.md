@@ -41,12 +41,12 @@ $ boyfriend moonshine -i tests/mandelbrot/mandelbrot.bf
 #### implementations - moonshine - syscall mode
 activated with the `--syscall` flag. the same except:
  - `.` runs a syscall
-  - takes the current cell and the next one as a 16 bit syscall number, little endian
-  - stores the next 8 cells into rax
-  - stores the next 8 cells into rsi
-  - etc. etc. for every argument
+   - takes the current cell and the next one as a 16 bit syscall number, little endian
+   - stores the next 8 cells into rax
+   - stores the next 8 cells into rsi
+   - etc. etc. for every argument
  - `,` writes the address of the start of the tape into the tape
-  - overwrites the current cell and the next 7 with the 64-bit little endian address
+   - overwrites the current cell and the next 7 with the 64-bit little endian address
 see an example in `tests/hi_syscall/hi.bf`
 
 ### implementations - cranelift

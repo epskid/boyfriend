@@ -38,7 +38,7 @@ enum Commands {
         link_libc: bool,
 
         /// Whether to use syscall mode
-        #[arg(long)]
+        #[arg(long, conflicts_with = "interpret")]
         syscalls: bool,
 
         /// Path to the brainf*ck file to compile/interpret (compile by default)

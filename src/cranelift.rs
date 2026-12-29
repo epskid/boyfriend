@@ -25,7 +25,7 @@ pub fn jit(ir: ChunkList<IR>) -> anyhow::Result<()> {
     let builder = JITBuilder::with_isa(isa, cranelift::module::default_libcall_names());
     let mut module = JITModule::new(builder);
 
-    let id = go(ir, &mut module)?;
+    let id = go(false, ir, &mut module)?;
     module.finalize_definitions()?;
 
     let entry_ptr = module.get_finalized_function(id);
@@ -49,14 +49,14 @@ pub fn aot(ir: ChunkList<IR>) -> anyhow::Result<Object<'static>> {
     let builder = ObjectBuilder::new(isa, "boyfriend", cranelift::module::default_libcall_names())?;
     let mut module = ObjectModule::new(builder);
 
-    go(ir, &mut module)?;
+    go(true, ir, &mut module)?;
 
     let object = module.finish();
 
     Ok(object.object)
 }
 
-fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<FuncId> {
+fn go<M: Any + Module>(exit: bool, ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<FuncId> {
     let mut ctx = module.make_context();
 
     let size_t = module.target_config().pointer_type();
@@ -109,6 +109,7 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
         fn putchar(I8) -> I64;
         fn memchr(size_t, I8, size_t) -> size_t;
         fn memrchr(size_t, I8, size_t) -> size_t;
+        fn syscall(I32, I64, I64, I64, I64, I64, I64) -> I32;
     }
 
     let mut loops = Vec::new();
@@ -278,7 +279,17 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
         }
     }
 
+    if exit {
+        let sys_exit = builder.ins().iconst(types::I32, 60);
+        let exit_code = builder.ins().iconst(types::I64, 0);
+        let pad = exit_code;
+        builder
+            .ins()
+            .call(syscall, &[sys_exit, exit_code, pad, pad, pad, pad, pad]);
+    }
+
     builder.ins().return_(&[]);
+
     builder.finalize();
 
     let id = module.declare_function("main", Linkage::Export, &ctx.func.signature)?;

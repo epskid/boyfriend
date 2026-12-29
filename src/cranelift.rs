@@ -1,4 +1,4 @@
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::mem::transmute;
 
 use cranelift::jit::{JITBuilder, JITModule};
@@ -25,7 +25,7 @@ pub fn jit(ir: ChunkList<IR>) -> anyhow::Result<()> {
     let builder = JITBuilder::with_isa(isa, cranelift::module::default_libcall_names());
     let mut module = JITModule::new(builder);
 
-    let id = go(false, ir, &mut module)?;
+    let id = go(ir, &mut module)?;
     module.finalize_definitions()?;
 
     let entry_ptr = module.get_finalized_function(id);
@@ -49,14 +49,14 @@ pub fn aot(ir: ChunkList<IR>) -> anyhow::Result<Object<'static>> {
     let builder = ObjectBuilder::new(isa, "boyfriend", cranelift::module::default_libcall_names())?;
     let mut module = ObjectModule::new(builder);
 
-    go(true, ir, &mut module)?;
+    go(ir, &mut module)?;
 
     let object = module.finish();
 
     Ok(object.object)
 }
 
-fn go<M: Any + Module>(exit: bool, ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<FuncId> {
+fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<FuncId> {
     let mut ctx = module.make_context();
 
     let size_t = module.target_config().pointer_type();
@@ -280,8 +280,9 @@ fn go<M: Any + Module>(exit: bool, ir: ChunkList<IR>, module: &mut M) -> anyhow:
         }
     }
 
-    if exit {
+    if (module as &dyn Any).type_id() == TypeId::of::<ObjectModule>() {
         let zero = builder.ins().iconst(types::I64, 0);
+
         let null = zero;
         builder.ins().call(fflush, &[null]);
 

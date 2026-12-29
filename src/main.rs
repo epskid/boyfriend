@@ -37,11 +37,7 @@ enum Commands {
         #[arg(long, verbatim_doc_comment, conflicts_with = "interpret")]
         link_libc: bool,
 
-        /// Whether to use syscall mode:
-        ///  - `.` will call a syscall by loading 2 cells into rax, then 8 cells for the rest of the arguments.)
-        ///  - `,` stores the address where the tape starts in 8 cells little endian
-        /// i.e. to write "Hello, World!" to the terminal, you'd want the tape to look like
-        /// H e l l o ,   W o r l d ! \n \0 0x01 0x00 0x01 0x00 0x00 0x00 0x00 0x00 0x00 0x00 (ptr to start of tape) (length in le)
+        /// Whether to use syscall mode
         #[arg(long)]
         syscalls: bool,
 

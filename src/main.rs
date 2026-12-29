@@ -37,6 +37,14 @@ enum Commands {
         #[arg(long, verbatim_doc_comment, conflicts_with = "interpret")]
         link_libc: bool,
 
+        /// Whether to use syscall mode:
+        ///  - `.` will call a syscall by loading 2 cells into rax, then 8 cells for the rest of the arguments.)
+        ///  - `,` stores the address where the tape starts in 8 cells little endian
+        /// i.e. to write "Hello, World!" to the terminal, you'd want the tape to look like
+        /// H e l l o ,   W o r l d ! \n \0 0x01 0x00 0x01 0x00 0x00 0x00 0x00 0x00 0x00 0x00 (ptr to start of tape) (length in le)
+        #[arg(long)]
+        syscalls: bool,
+
         /// Path to the brainf*ck file to compile/interpret (compile by default)
         path: PathBuf,
     },
@@ -88,7 +96,12 @@ fn run_command(cmd: &mut std::process::Command) -> std::io::Result<()> {
     Ok(())
 }
 
-fn moonshine_impl(interpret: bool, link_libc: bool, path: PathBuf) -> anyhow::Result<()> {
+fn moonshine_impl(
+    interpret: bool,
+    link_libc: bool,
+    syscalls: bool,
+    path: PathBuf,
+) -> anyhow::Result<()> {
     let code = read_to_string(&path)?;
 
     ir::verify(&code)?;
@@ -108,7 +121,7 @@ fn moonshine_impl(interpret: bool, link_libc: bool, path: PathBuf) -> anyhow::Re
 
         let mut out = BufWriter::new(File::create(&asm_path)?);
 
-        asm::to_asm(link_libc, ir, &mut out)?;
+        asm::to_asm(link_libc, syscalls, ir, &mut out)?;
 
         eprintln!(
             "* compilation success, writing assembly to {}",
@@ -191,8 +204,9 @@ fn entry() -> anyhow::Result<()> {
         Commands::Moonshine {
             interpret,
             link_libc,
+            syscalls,
             path,
-        } => moonshine_impl(interpret, link_libc, path)?,
+        } => moonshine_impl(interpret, link_libc, syscalls, path)?,
         #[cfg(feature = "cranelift")]
         Commands::Cranelift { jit, path } => cranelift_impl(jit, path)?,
         Commands::Clean { path } => {

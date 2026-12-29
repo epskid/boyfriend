@@ -4,7 +4,12 @@ use std::io::Write;
 use crate::chunk_list::ChunkList;
 use crate::ir::IR::{self, *};
 
-pub fn to_asm(link_libc: bool, ir: ChunkList<IR>, writer: &mut impl Write) -> anyhow::Result<()> {
+pub fn to_asm(
+    link_libc: bool,
+    syscalls: bool,
+    ir: ChunkList<IR>,
+    writer: &mut impl Write,
+) -> anyhow::Result<()> {
     let mut label_stack = Vec::new();
     let mut current_label = 0;
 
@@ -96,26 +101,6 @@ pub fn to_asm(link_libc: bool, ir: ChunkList<IR>, writer: &mut impl Write) -> an
 
         ; little assembly 'macros' to slim down code
 
-        ; `,` in brainf*ck -- gets one character of user input
-        i:
-        xor rax, rax
-        xor rdi, rdi
-        lea rsi, byte [tape + r8]
-        mov rdx, 1
-        syscall
-        ret
-
-        ; `.` in brainf*ck -- outputs the current byte in ascii
-        o:
-        mov rax, 1
-        mov rdi, 1
-        lea rsi, byte [tape + r8]
-        mov rdx, 1
-        syscall
-        ret
-
-        ; idioms
-
         ; zero current byte
         z:
         mov byte [tape + r8], 0
@@ -164,6 +149,55 @@ pub fn to_asm(link_libc: bool, ir: ChunkList<IR>, writer: &mut impl Write) -> an
         ret
     "}
     )?;
+
+    if !syscalls {
+        writeln!(
+            writer,
+            indoc! {"
+            ; `.` in brainf*ck -- outputs the current byte in ascii
+            o:
+            mov rax, 1
+            mov rdi, 1
+            lea rsi, byte [tape + r8]
+            mov rdx, 1
+            syscall
+            ret
+
+            ; `,` in brainf*ck -- gets one character of user input
+            i:
+            xor rax, rax
+            xor rdi, rdi
+            lea rsi, byte [tape + r8]
+            mov rdx, 1
+            syscall
+            ret
+        "}
+        )?;
+    } else {
+        writeln!(
+            writer,
+            indoc! {"
+            ; do a syscall (16 bit rax, 64 bit everything else)
+            o:
+            push r8
+            mov ax, word [tape + r8]        ; syscall #
+            mov rdi, qword [tape + r8 + 2]  ; arg0 (2 bytes away)
+            mov rsi, qword [tape + r8 + 10] ; arg1 (+8)
+            mov rdx, qword [tape + r8 + 18] ; arg2 (+8)
+            mov r10, qword [tape + r8 + 26] ; arg3 (+8)
+            mov r8, qword [tape + r8 + 34]  ; arg4 (+8)
+            mov r9, qword [tape + r8 + 42]  ; arg5 (+8)
+            syscall
+            pop r8
+            ret
+
+            ; copy down the address into 8 cells
+            i:
+            mov qword [tape + r8], tape
+            ret
+        "}
+        )?;
+    }
 
     if link_libc {
         writeln!(

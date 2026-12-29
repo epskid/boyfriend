@@ -47,7 +47,7 @@ activated with the `--syscall` flag. the same except:
    - etc. etc. for every argument
  - `,` writes the address of the start of the tape into the tape
    - overwrites the current cell and the next 7 with the 64-bit little endian address
-see an example in `tests/hi_syscall/hi.bf`
+see an example in `tests/hello_world_syscall/hello_world_syscall.bf`
 
 ### implementations - cranelift
 [cranelift](https://cranelift.dev/) is a compiler backend (think LLVM) written in rust. you can enable it by passing `--features cranelift` during the `cargo install` or `cargo build` step.

@@ -68,7 +68,7 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
     builder.switch_to_block(entry_block);
     builder.seal_block(entry_block);
     let tape_ptr = Variable::from_u32(0);
-    builder.declare_var(tape_ptr, size_t);
+    builder.declare_var(size_t);
     let zero = builder.ins().iconst(size_t, 0);
     builder.def_var(tape_ptr, zero);
 
@@ -115,12 +115,14 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
 
     let mut loops = Vec::new();
 
+    let tape_mem_flags = MemFlagsData::trusted().with_can_move(true);
+
     for inst in ir {
         match inst {
             Shift { amount } => {
                 let tape_ptr_value = builder.use_var(tape_ptr);
-                let added = builder.ins().iadd_imm(tape_ptr_value, amount as i64);
-                let anded = builder.ins().band_imm(added, 0xFFFF);
+                let added = builder.ins().iadd_imm_s(tape_ptr_value, amount as i64);
+                let anded = builder.ins().band_imm_s(added, 0xFFFF);
                 builder.def_var(tape_ptr, anded);
             }
             Arithmetic { amount } => {
@@ -128,9 +130,9 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
 
                 let tape_ptr_value = builder.use_var(tape_ptr);
                 let (addr, _overflow) = builder.ins().uadd_overflow(tape_start, tape_ptr_value);
-                let current_value = builder.ins().load(types::I8, MemFlags::new(), addr, 0);
-                let new_value = builder.ins().iadd_imm(current_value, amount as i64);
-                builder.ins().store(MemFlags::new(), new_value, addr, 0);
+                let current_value = builder.ins().load(types::I8, tape_mem_flags, addr, 0);
+                let new_value = builder.ins().iadd_imm_s(current_value, amount as i64);
+                builder.ins().store(tape_mem_flags, new_value, addr, 0);
             }
             LoopStart { .. } => {
                 let start_block = builder.create_block();
@@ -142,7 +144,7 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
                 let tape_ptr_value = builder.use_var(tape_ptr);
                 let tape_start = builder.ins().symbol_value(size_t, tape_id);
                 let (addr, _overflow) = builder.ins().uadd_overflow(tape_start, tape_ptr_value);
-                let current_value = builder.ins().load(types::I8, MemFlags::new(), addr, 0);
+                let current_value = builder.ins().load(types::I8, tape_mem_flags, addr, 0);
                 builder
                     .ins()
                     .brif(current_value, body_block, &[], after_block, &[]);
@@ -169,13 +171,13 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
                 let call = builder.ins().call(getchar, &[]);
                 let call_result = builder.inst_results(call)[0];
 
-                builder.ins().store(MemFlags::new(), call_result, addr, 0);
+                builder.ins().store(tape_mem_flags, call_result, addr, 0);
             }
             Output => {
                 let tape_ptr_value = builder.use_var(tape_ptr);
                 let tape_start = builder.ins().symbol_value(size_t, tape_id);
                 let (addr, _overflow) = builder.ins().uadd_overflow(tape_start, tape_ptr_value);
-                let current_value = builder.ins().load(types::I8, MemFlags::new(), addr, 0);
+                let current_value = builder.ins().load(types::I8, tape_mem_flags, addr, 0);
                 builder.ins().call(putchar, &[current_value]);
             }
             Zero => {
@@ -184,7 +186,7 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
                 let (addr, _overflow) = builder.ins().uadd_overflow(tape_start, tape_ptr_value);
                 let zero = builder.ins().iconst(types::I8, 0);
 
-                builder.ins().store(MemFlags::new(), zero, addr, 0);
+                builder.ins().store(tape_mem_flags, zero, addr, 0);
             }
             Multiply {
                 amount,
@@ -193,58 +195,58 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
                 let tape_ptr_value = builder.use_var(tape_ptr);
                 let tape_start = builder.ins().symbol_value(size_t, tape_id);
                 let (addr, _overflow) = builder.ins().uadd_overflow(tape_start, tape_ptr_value);
-                let current_value = builder.ins().load(types::I8, MemFlags::new(), addr, 0);
+                let current_value = builder.ins().load(types::I8, tape_mem_flags, addr, 0);
                 let zero = builder.ins().iconst(types::I8, 0);
-                builder.ins().store(MemFlags::new(), zero, addr, 0);
+                builder.ins().store(tape_mem_flags, zero, addr, 0);
 
                 let amount_value = builder.ins().iconst(types::I8, amount as i64);
                 let (mul_result, _overflow) =
                     builder.ins().umul_overflow(current_value, amount_value);
 
-                let output_addr = builder.ins().iadd_imm(addr, output_offset as i64);
+                let output_addr = builder.ins().iadd_imm_s(addr, output_offset as i64);
                 let output_current_value =
                     builder
                         .ins()
-                        .load(types::I8, MemFlags::new(), output_addr, 0);
+                        .load(types::I8, tape_mem_flags, output_addr, 0);
                 let (new_value, _overflow) = builder
                     .ins()
                     .uadd_overflow(output_current_value, mul_result);
 
                 builder
                     .ins()
-                    .store(MemFlags::new(), new_value, output_addr, 0);
+                    .store(tape_mem_flags, new_value, output_addr, 0);
             }
             Move { output_offset } => {
                 let tape_ptr_value = builder.use_var(tape_ptr);
                 let tape_start = builder.ins().symbol_value(size_t, tape_id);
                 let (addr, _overflow) = builder.ins().uadd_overflow(tape_start, tape_ptr_value);
-                let current_value = builder.ins().load(types::I8, MemFlags::new(), addr, 0);
+                let current_value = builder.ins().load(types::I8, tape_mem_flags, addr, 0);
                 let zero = builder.ins().iconst(types::I8, 0);
-                builder.ins().store(MemFlags::new(), zero, addr, 0);
+                builder.ins().store(tape_mem_flags, zero, addr, 0);
 
-                let output_addr = builder.ins().iadd_imm(addr, output_offset as i64);
+                let output_addr = builder.ins().iadd_imm_s(addr, output_offset as i64);
                 let output_current_value =
                     builder
                         .ins()
-                        .load(types::I8, MemFlags::new(), output_addr, 0);
+                        .load(types::I8, tape_mem_flags, output_addr, 0);
                 let (new_value, _overflow) = builder
                     .ins()
                     .uadd_overflow(output_current_value, current_value);
 
                 builder
                     .ins()
-                    .store(MemFlags::new(), new_value, output_addr, 0);
+                    .store(tape_mem_flags, new_value, output_addr, 0);
             }
             anchor_direction @ (AnchorRight | AnchorLeft) => {
                 // FIXME: wrap around on overflow (current behaviour: not found -> null ptr -> segfault)
                 let tape_ptr_value = builder.use_var(tape_ptr);
                 let tape_start = builder.ins().symbol_value(size_t, tape_id);
                 let (addr, _overflow) = builder.ins().uadd_overflow(tape_start, tape_ptr_value);
-                let current_value = builder.ins().load(types::I8, MemFlags::new(), addr, 0);
+                let current_value = builder.ins().load(types::I8, tape_mem_flags, addr, 0);
                 let one = builder.ins().iconst(types::I8, 1);
 
                 let (addr_dec, _overflow) = builder.ins().usub_overflow(addr, one);
-                builder.ins().store(MemFlags::new(), zero, addr_dec, 0);
+                builder.ins().store(tape_mem_flags, zero, addr_dec, 0);
 
                 let main_block = builder.create_block();
                 let short_circuit = builder.create_block();
@@ -270,7 +272,7 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
                 );
                 let call_result = builder.inst_results(call)[0];
                 let zero = builder.ins().iconst(types::I8, 0);
-                builder.ins().store(MemFlags::new(), zero, call_result, 0);
+                builder.ins().store(tape_mem_flags, zero, call_result, 0);
                 let rel_call_result = builder.ins().isub(call_result, tape_start);
                 builder.def_var(tape_ptr, rel_call_result);
 
@@ -296,7 +298,7 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
 
     builder.ins().return_(&[]);
 
-    builder.finalize();
+    builder.finalize(module.target_config());
 
     let id = module.declare_function("main", Linkage::Export, &ctx.func.signature)?;
     module.define_function(id, &mut ctx)?;

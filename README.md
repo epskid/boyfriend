@@ -50,9 +50,7 @@ activated with the `--syscall` flag. the same except:
 see an example in `tests/hello_world_syscall/hello_world_syscall.bf`
 
 ### implementations - cranelift
-[cranelift](https://cranelift.dev/) is a compiler backend (think LLVM) written in rust. you can enable it by passing `--features cranelift` during the `cargo install` or `cargo build` step.
->[!NOTE]
->this one is mainly an experiment. someone more skilled than me could definitely optimize this by playing to cranelift's strengths by splitting loops into functions or something.
+[cranelift](https://cranelift.dev/) is a compiler backend (think LLVM) written in rust. you can enable it by passing `--features cranelift` during the `cargo install` or `cargo build` step. compiled code usually runs faster than moonshine.
 
 #### implementations - cranelift - usage
 you can use the cli with `boyfriend cranelift`. to emit an executable, it's the same as `moonshine`:
@@ -60,7 +58,7 @@ you can use the cli with `boyfriend cranelift`. to emit an executable, it's the 
 $ boyfriend cranelift tests/mandelbrot/mandelbrot.bf
 ```
 <br />
-the much-more-stable jit interface functions similarly to the interpreter:
+the jit interface functions similarly to the interpreter:
 ```bash
 $ boyfriend cranelift --jit tests/mandelbrot/mandelbrot.bf
 ```

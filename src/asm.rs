@@ -2,6 +2,7 @@ use indoc::indoc;
 use std::io::Write;
 
 use crate::chunk_list::ChunkList;
+use crate::consts;
 use crate::ir::IR::{self, *};
 
 pub fn to_asm(
@@ -21,12 +22,13 @@ pub fn to_asm(
         public _start
 
         section '.bss' writable
-        tape rb 65536
+        tape rb {}
 
         section '.text' executable
         _start:
         xor r8, r8
-    "}
+    "},
+        consts::TAPE_SIZE
     )?;
 
     for inst in ir {

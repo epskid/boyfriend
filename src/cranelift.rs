@@ -1,6 +1,7 @@
 use std::any::{Any, TypeId};
 use std::mem::transmute;
 
+use cranelift::codegen::ir::BlockArg;
 use cranelift::jit::{JITBuilder, JITModule};
 use cranelift::module::{DataDescription, FuncId, Linkage, Module};
 pub use cranelift::object::object;
@@ -9,6 +10,7 @@ use cranelift::prelude::*;
 use object::write::Object;
 
 use crate::chunk_list::ChunkList;
+use crate::consts;
 use crate::ir::IR::{self, *};
 
 pub fn jit(ir: ChunkList<IR>) -> anyhow::Result<()> {
@@ -75,7 +77,7 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
     // initialize tape
     let tape_id = {
         let mut data_description = DataDescription::new();
-        data_description.define_zeroinit(0x10000);
+        data_description.define_zeroinit(consts::TAPE_SIZE);
         let tape_data_id = module.declare_data("tape", Linkage::Export, true, false)?;
         module.define_data(tape_data_id, &data_description)?;
         if let Some(jit_module) = (module as &mut dyn Any).downcast_mut::<JITModule>() {
@@ -159,9 +161,9 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
                     unreachable!()
                 };
                 builder.ins().jump(start_block, &[]);
+                builder.seal_block(start_block);
 
                 builder.switch_to_block(after_block);
-                builder.seal_block(start_block);
                 builder.seal_block(after_block);
             }
             Input => {
@@ -238,46 +240,120 @@ fn go<M: Any + Module>(ir: ChunkList<IR>, module: &mut M) -> anyhow::Result<Func
                     .store(tape_mem_flags, new_value, output_addr, 0);
             }
             anchor_direction @ (AnchorRight | AnchorLeft) => {
-                // FIXME: wrap around on overflow (current behaviour: not found -> null ptr -> segfault)
+                let search_block = builder.create_block();
+                let reverse_search_block = builder.create_block();
+                let bail_block = builder.create_block();
+                let success_block = builder.create_block();
+
+                builder.append_block_param(success_block, types::I64);
+
                 let tape_ptr_value = builder.use_var(tape_ptr);
                 let tape_start = builder.ins().symbol_value(size_t, tape_id);
                 let (addr, _overflow) = builder.ins().uadd_overflow(tape_start, tape_ptr_value);
                 let current_value = builder.ins().load(types::I8, tape_mem_flags, addr, 0);
-                let one = builder.ins().iconst(types::I8, 1);
 
-                let (addr_dec, _overflow) = builder.ins().usub_overflow(addr, one);
-                builder.ins().store(tape_mem_flags, zero, addr_dec, 0);
+                let decremented = builder.ins().iadd_imm_s(current_value, -1);
+                builder.ins().store(tape_mem_flags, decremented, addr, 0);
 
-                let main_block = builder.create_block();
-                let short_circuit = builder.create_block();
-                builder
-                    .ins()
-                    .brif(current_value, main_block, &[], short_circuit, &[]);
-                builder.switch_to_block(main_block);
-                builder.seal_block(main_block);
+                builder.ins().brif(
+                    current_value,
+                    search_block,
+                    &[],
+                    success_block,
+                    &[BlockArg::Value(addr)],
+                );
+
+                builder.switch_to_block(search_block);
+                builder.seal_block(search_block);
+
                 let anchor_value = builder.ins().iconst(types::I8, 0xFF);
-                let max_ptr = builder.ins().iconst(types::I64, 0xFFFF);
-                let count = if anchor_direction == AnchorRight {
-                    builder.ins().isub(max_ptr, tape_ptr_value)
-                } else {
-                    tape_ptr_value
+
+                let dist_to_start = tape_ptr_value;
+                let dist_to_end = {
+                    let tape_size = builder.ins().iconst(types::I64, consts::TAPE_SIZE as i64);
+                    builder.ins().isub(tape_size, tape_ptr_value)
                 };
-                let call = builder.ins().call(
+
+                let first_call = builder.ins().call(
                     if anchor_direction == AnchorRight {
                         memchr
                     } else {
                         memrchr
                     },
-                    &[addr, anchor_value, count],
+                    &[
+                        if anchor_direction == AnchorRight {
+                            addr
+                        } else {
+                            tape_start
+                        },
+                        anchor_value,
+                        if anchor_direction == AnchorRight {
+                            dist_to_end
+                        } else {
+                            dist_to_start
+                        },
+                    ],
                 );
-                let call_result = builder.inst_results(call)[0];
-                let zero = builder.ins().iconst(types::I8, 0);
-                builder.ins().store(tape_mem_flags, zero, call_result, 0);
-                let rel_call_result = builder.ins().isub(call_result, tape_start);
-                builder.def_var(tape_ptr, rel_call_result);
+                let first_call_result = builder.inst_results(first_call)[0];
 
-                builder.switch_to_block(short_circuit);
-                builder.seal_block(short_circuit);
+                builder.ins().brif(
+                    first_call_result,
+                    success_block,
+                    &[BlockArg::Value(first_call_result)],
+                    reverse_search_block,
+                    &[],
+                );
+
+                builder.set_cold_block(reverse_search_block);
+                builder.switch_to_block(reverse_search_block);
+                builder.seal_block(reverse_search_block);
+
+                let second_call = builder.ins().call(
+                    if anchor_direction == AnchorRight {
+                        memrchr
+                    } else {
+                        memchr
+                    },
+                    &[
+                        if anchor_direction == AnchorRight {
+                            tape_start
+                        } else {
+                            addr
+                        },
+                        anchor_value,
+                        if anchor_direction == AnchorRight {
+                            dist_to_start
+                        } else {
+                            dist_to_end
+                        },
+                    ],
+                );
+                let second_call_result = builder.inst_results(second_call)[0];
+
+                builder.ins().brif(
+                    second_call_result,
+                    success_block,
+                    &[BlockArg::Value(second_call_result)],
+                    bail_block,
+                    &[],
+                );
+
+                builder.set_cold_block(bail_block);
+                builder.switch_to_block(bail_block);
+                builder.seal_block(bail_block);
+
+                // TODO: print an error message and exit
+                builder.ins().trap(TrapCode::STACK_OVERFLOW);
+
+                builder.switch_to_block(success_block);
+                builder.seal_block(success_block);
+
+                let found_ptr = builder.block_params(success_block)[0];
+                let index = builder.ins().isub(found_ptr, tape_start);
+                builder.def_var(tape_ptr, index);
+
+                let zero = builder.ins().iconst(types::I8, 0);
+                builder.ins().store(tape_mem_flags, zero, found_ptr, 0);
             }
         }
     }

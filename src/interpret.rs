@@ -3,11 +3,12 @@ use memchr::{memchr, memrchr};
 use std::io::{Read, Write};
 
 use crate::chunk_list::ChunkList;
+use crate::consts;
 use crate::ir::IR::{self, *};
 
 pub fn interpret(ir: ChunkList<IR>) -> anyhow::Result<()> {
     let insts = ir.into_iter().collect::<Vec<IR>>();
-    let mut memory = vec![0u8; 0x10000];
+    let mut memory = vec![0u8; consts::TAPE_SIZE];
     let mut ptr: usize = 0;
     let mut ip = 0;
 

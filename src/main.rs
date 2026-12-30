@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 
 mod asm;
 mod chunk_list;
+mod consts;
 mod interpret;
 mod ir;
 

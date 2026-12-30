@@ -59,6 +59,7 @@ $ boyfriend cranelift tests/mandelbrot/mandelbrot.bf
 ```
 <br />
 the jit interface functions similarly to the interpreter:
+
 ```bash
 $ boyfriend cranelift --jit tests/mandelbrot/mandelbrot.bf
 ```
